@@ -42,6 +42,7 @@ class HomePageView @JvmOverloads constructor(
         fun onEmptyLongPress()
         fun onItemPlaced(itemId: String, x: Int, y: Int, spanX: Int, spanY: Int)
         fun onSelectionCleared()
+        fun onSwipeUp()
     }
 
     private enum class Mode { NONE, MOVE, RESIZE, CONSUME }
@@ -99,6 +100,7 @@ class HomePageView @JvmOverloads constructor(
     private var cellWidthPx = 0f
     private var cellHeightPx = 0f
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val swipeUpThresholdPx = Ui.dp(context, 56).toFloat()
     private val longPressDelay = ViewConfiguration.getLongPressTimeout().toLong().coerceAtLeast(350L)
     private val handler = Handler(Looper.getMainLooper())
 
@@ -361,6 +363,8 @@ class HomePageView @JvmOverloads constructor(
                     if (item != null && item.type == ItemType.APP) {
                         listener?.onItemClick(item)
                     }
+                } else if (!longPressFired && isSwipeUp(event)) {
+                    listener?.onSwipeUp()
                 }
                 resetGesture()
                 return true
@@ -382,6 +386,13 @@ class HomePageView @JvmOverloads constructor(
         val dx = x - downX
         val dy = y - downY
         return dx * dx + dy * dy > touchSlop * touchSlop
+    }
+
+    /** A clear upward drag on the page body: mostly vertical and longer than [swipeUpThresholdPx]. */
+    private fun isSwipeUp(event: MotionEvent): Boolean {
+        val dx = event.x - downX
+        val dy = event.y - downY
+        return dy <= -swipeUpThresholdPx && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.2f
     }
 
     private fun onItemLongPress() {

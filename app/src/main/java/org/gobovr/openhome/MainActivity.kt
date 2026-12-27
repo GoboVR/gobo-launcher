@@ -17,6 +17,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
@@ -110,6 +111,7 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
     private var activeProviderInstalled = false
     private var feedScrollActive = false
     private var feedSwipeAttempted = false
+    private var ignoreFeedSwipeUntil = 0L
     private var pagerScrollState = ViewPager2.SCROLL_STATE_IDLE
 
     private data class PendingWidget(
@@ -265,6 +267,7 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
         activeDiscoverProvider = null
         feedScrollActive = false
         feedSwipeAttempted = false
+        ignoreFeedSwipeUntil = 0L
         discoverOverlayVisible = false
         discoverOverlayOpen = false
         discoverProgress = 0f
@@ -299,6 +302,7 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
         discoverProgress = 0f
         feedScrollActive = false
         feedSwipeAttempted = false
+        ignoreFeedSwipeUntil = 0L
         val target = adapter.feedOffset
         isRendering = true
         if (pager.currentItem != target) pager.setCurrentItem(target, false)
@@ -574,10 +578,13 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
         if (discoverPhase != DiscoverPhase.READY) return
         if (pager.currentItem != 1 || position != 0) return
         if (discoverOverlayOpen) return
+        // After the overlay closes, a leftover swipe must not bounce the pager back to the feed.
+        if (SystemClock.uptimeMillis() < ignoreFeedSwipeUntil) return
         val progress = (1f - positionOffset).coerceIn(0f, 1f)
         if (!feedScrollActive) {
             if (progress <= 0.001f) return
             feedScrollActive = true
+            feedSwipeAttempted = true
             discoverClient.startScroll()
         }
         discoverClient.scrollTo(progress)
@@ -589,24 +596,20 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
         if (feedScrollActive) {
             feedScrollActive = false
             discoverClient.endScroll()
-            if (adapter.feedEnabled && pager.currentItem == 0 && discoverPhase == DiscoverPhase.READY) {
-                feedSwipeAttempted = true
-            }
         }
         val atFeedPage = adapter.feedEnabled && pager.currentItem == 0
         if (atFeedPage) {
+            // Settled on the feed page: open Discover when connected, otherwise keep the card.
             if (discoverPhase == DiscoverPhase.READY) {
-                if (discoverOverlayOpen) {
-                    snapHomeUnderOverlay()
-                } else if (!feedSwipeAttempted) {
-                    maybeAutoOpenDiscover()
-                }
+                openDiscoverOverlayOnFeedPage()
             }
         } else {
             val wasAttempting = feedSwipeAttempted || discoverOverlayVisible
             feedSwipeAttempted = false
             if (wasAttempting && discoverPhase == DiscoverPhase.READY && !discoverOverlayOpen) {
+                // The user dragged towards the feed and let go back on the home screen.
                 discoverClient.closeOverlay()
+                ignoreFeedSwipeUntil = SystemClock.uptimeMillis() + SWIPE_SETTLE_MS
             }
         }
         if (hasRendered) {
@@ -616,20 +619,32 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
         }
     }
 
-    /** Opens the overlay when the user is already on the feed page but the provider was connecting. */
-    private fun maybeAutoOpenDiscover() {
+    /**
+     * Opens the overlay when the pager sits on the feed page and the provider is connected, then
+     * parks the pager on the first home page underneath. Runs when the provider becomes READY and
+     * when a swipe settles on the feed page, so the host page never stays visible on its own.
+     */
+    private fun openDiscoverOverlayOnFeedPage() {
         if (!hasRendered || discoverPhase != DiscoverPhase.READY) return
         if (!adapter.feedEnabled || pager.currentItem != 0 || pagerScrollState != ViewPager2.SCROLL_STATE_IDLE) return
-        if (feedScrollActive || feedSwipeAttempted || discoverOverlayVisible) return
+        if (SystemClock.uptimeMillis() < ignoreFeedSwipeUntil) {
+            // A closed overlay's swipe leaked onto the pager: return home without reopening.
+            snapHomeUnderOverlay()
+            return
+        }
         feedSwipeAttempted = true
-        discoverClient.startScroll()
-        discoverClient.scrollTo(1f)
-        discoverClient.endScroll()
+        if (!discoverOverlayOpen) {
+            discoverClient.startScroll()
+            discoverClient.scrollTo(1f)
+            discoverClient.endScroll()
+        }
+        snapHomeUnderOverlay()
     }
 
     /**
-     * Once the provider's overlay window covers the feed page, park the pager on the first home
-     * page underneath. Closing the overlay then reveals the home screen instead of the host page.
+     * Park the pager on the first home page under the provider's overlay window. Closing the
+     * overlay then reveals the home screen instead of the feed host page. No repository notify
+     * here: a page rebuild would rebind the whole pager during the swipe.
      */
     private fun snapHomeUnderOverlay() {
         val target = adapter.feedOffset
@@ -638,7 +653,6 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
         pager.setCurrentItem(target, false)
         isRendering = false
         currentHomePage = 0
-        repo.setCurrentPage(0)
         if (indicatorDots.isNotEmpty()) updateIndicatorActive(0)
         adapter.setFeedVisible(false)
         updateBottomChrome()
@@ -674,8 +688,9 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
             discoverOverlayOpen = false
             feedScrollActive = false
             feedSwipeAttempted = false
+            ignoreFeedSwipeUntil = 0L
         }
-        if (phase == DiscoverPhase.READY) maybeAutoOpenDiscover()
+        if (phase == DiscoverPhase.READY) openDiscoverOverlayOnFeedPage()
         renderFeedUi()
     }
 
@@ -683,18 +698,25 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
     private fun handleDiscoverScrollChanged(progress: Float) {
         if (discoverPhase != DiscoverPhase.READY) return
         val value = progress.coerceIn(0f, 1f)
+        val wasVisible = discoverOverlayVisible
         discoverProgress = value
         val visible = value > 0.01f
-        val open = value >= 0.99f
-        val wasOpen = discoverOverlayOpen
         discoverOverlayVisible = visible
-        discoverOverlayOpen = open
-        val feedPageCurrent = adapter.feedEnabled && pager.currentItem == 0
-        if (pagerScrollState == ViewPager2.SCROLL_STATE_IDLE && feedPageCurrent) {
-            if (open || (wasOpen && !open)) snapHomeUnderOverlay()
-        }
-        if (!visible && pager.currentItem != 0) {
+        discoverOverlayOpen = value >= 0.99f
+        if (visible) {
+            feedSwipeAttempted = true
+            if (pagerScrollState == ViewPager2.SCROLL_STATE_IDLE && adapter.feedEnabled && pager.currentItem == 0) {
+                snapHomeUnderOverlay()
+            }
+        } else if (wasVisible) {
+            // The provider closed its overlay window. Clear the swipe state and return home so
+            // the host feed page is never left visible on its own.
+            discoverOverlayOpen = false
             feedSwipeAttempted = false
+            ignoreFeedSwipeUntil = SystemClock.uptimeMillis() + SWIPE_SETTLE_MS
+            if (pagerScrollState == ViewPager2.SCROLL_STATE_IDLE && adapter.feedEnabled && pager.currentItem == 0) {
+                snapHomeUnderOverlay()
+            }
         }
         if (hasRendered) {
             val feedVisibleNow = adapter.feedEnabled && pager.currentItem == 0
@@ -848,6 +870,12 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
 
     override fun onEmptyLongPress() {
         showHomeMenu()
+    }
+
+    override fun onSwipeUp() {
+        if (discoverOverlayVisible && discoverPhase == DiscoverPhase.READY) return
+        if (selectedItem != null) return
+        openDrawer()
     }
 
     override fun onItemPlaced(itemId: String, x: Int, y: Int, spanX: Int, spanY: Int) {
@@ -1281,5 +1309,6 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
 
     companion object {
         const val APP_WIDGET_HOST_ID = 1024
+        private const val SWIPE_SETTLE_MS = 350L
     }
 }

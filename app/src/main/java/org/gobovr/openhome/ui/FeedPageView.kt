@@ -136,6 +136,12 @@ class FeedPageView(context: Context, private val listener: Listener) : FrameLayo
 
     private fun showStatus(state: FeedViewState) {
         setBackgroundColor(Ui.themeColor(context, com.google.android.material.R.attr.colorSurface))
+        if (state.mode == FeedPageMode.DISCOVER) {
+            // The Discover overlay is drawn by the provider above this page; show only the
+            // background so no loading text flickers during a swipe.
+            statusScroll.visibility = View.GONE
+            return
+        }
         statusScroll.visibility = View.VISIBLE
         statusTitle.text = state.title
         statusMessage.text = state.message

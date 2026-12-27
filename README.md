@@ -1,7 +1,7 @@
 # OpenHome (placeholder name)
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Version: v0.2.0](https://img.shields.io/badge/Version-v0.2.0-blue.svg)](https://github.com/GoboVR/gobo-launcher/releases/tag/v0.2.0)
+[![Version: v0.3.0](https://img.shields.io/badge/Version-v0.3.0-blue.svg)](https://github.com/GoboVR/gobo-launcher/releases/tag/v0.3.0)
 [![Platform: Android](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)](#tested-and-not-tested)
 [![Language: Kotlin](https://img.shields.io/badge/Language-Kotlin-7F52FF?logo=kotlin&logoColor=white)](#tech-stack)
 [![AI--assisted: Codebuff](https://img.shields.io/badge/AI--assisted-Codebuff-blue)](#ai-assistance-warning)
@@ -17,12 +17,25 @@ Built for Gobo's Samsung Galaxy S25 Ultra (arm64, Android 17 / API 37). It shoul
 ## Download and install
 
 - Latest release and APK: **https://github.com/GoboVR/gobo-launcher/releases/latest**
+- v0.3.0 release: **https://github.com/GoboVR/gobo-launcher/releases/tag/v0.3.0** (`app-debug.apk`)
 - v0.2.0 release: **https://github.com/GoboVR/gobo-launcher/releases/tag/v0.2.0** (`app-debug.apk`)
 - First release: **https://github.com/GoboVR/gobo-launcher/releases/tag/v0.1.0** (`app-debug.apk`)
 - This is a **debug-signed** build, not a Play Store or release-signed build. Android will warn about installing an unknown app. Sideloading a launcher this way is normal.
 - Install with `adb install -r app-debug.apk`, or copy the APK to the phone and open it with a file manager.
 - On first launch the app asks to become the default home app. You can also open **Settings > Apps > Choose default apps > Home app** on the phone and pick OpenHome. After that, press Home and choose OpenHome if Android asks.
 - If you later rename the application id, Android treats it as a different app. Uninstall the old one first or expect two icons.
+
+## Changes in v0.3.0
+- **Swipe up on the home screen opens the app drawer.** A mostly vertical upward drag on the page body (not on a widget that handles its own scrolling) opens the drawer. Horizontal drags still switch pages.
+- **Swipe down in the app drawer closes it.** A downward drag that starts with the grid at the top and stretches over 72 dp (plus touch slop) returns to the home screen. Scrolling a long grid from a lower position does not close the drawer.
+- **Discover feed fixes from Gobo's S25 Ultra report:**
+  - The provider overlay connection no longer drops back to "Connecting" when the provider reports a status without the attached bit (which happens around open/close). Only a real service disconnect marks the provider failed.
+  - The feed host page is now blank in Discover mode instead of showing a "Loading the feed…" card, so a quick swipe never flashes loading text.
+  - Opening the overlay no longer depends on the provider's scroll progress reaching 99%. When a swipe settles on the feed page and the provider is connected, OpenHome sends `startScroll` / `onScroll(1)` / `endScroll`, then parks the pager on the first home page under the overlay.
+  - Parking under the overlay no longer writes the current page to the repository, so the pager is not rebuilt and rebound during the swipe.
+  - After the overlay closes, a short 350 ms window ignores leftover swipe motion so the pager does not bounce to the feed page and show a card.
+- Version bumped to **0.3.0** (versionCode 3). Debug APK rebuilt; 69 JVM unit tests pass. Gestures and Discover still need a phone test.
+- **Lawnchair home screen import is not included.** Lawnchair backups are a `.lawnchairbackup` zip with its own SQLite `launcher.db`, protobuf `info.pb`, preferences XML/DataStore and wallpapers. See [What does not work (known limits)](#what-does-not-work-known-limits) for what an import would need.
 
 ## Changes in v0.2.0
 - The WebView feed is no longer the main path. The left-of-home feed page now hosts the real **Google Discover overlay** inside the launcher, driven by the Feed provider you pick.
@@ -57,7 +70,7 @@ All features below are implemented in code and the non-UI logic is covered by 69
 - Both the dock and the search bar can be turned off in Settings. The page indicator also has its own toggle.
 
 ### 3. App drawer with categories
-- Open it with the dock's **Apps** button, or from the app list. It has a search field, horizontally scrollable category chips, and a grid of apps.
+- Open it by **swiping up on the home screen** or with the dock's **Apps** button. Close it by **swiping down** when the app grid is at the top (or with Back or Home). It has a search field, horizontally scrollable category chips, and a grid of apps.
 - **Automatic categories** are assigned from Android's declared app category first, then from package/label hints: Games, Shopping, Social, Communication, Media, Productivity, Tools, Finance, Travel, Health, News, and Other.
 - **Uncategorized apps** land in **Other**, and **All** always shows every non-hidden app, so nothing disappears.
 - **Manual categories** are created by you. An app can belong to any number of manual categories at the same time as its automatic category. Manual categories show as chips even when empty.
@@ -93,7 +106,7 @@ All features below are implemented in code and the non-UI logic is covered by 69
 - Widgets are persisted by id in launcher state. Android keeps the widget bindings; a launcher restart does not unbind them.
 - **Limits:** the picker shows the provider icon and label, not a live preview thumbnail; widgets snap to the launcher grid rather than pixel-perfect native sizes; overlapping/resizing into occupied cells is rejected; stacked widgets are not supported; external apps' widget pin requests (`ACTION_APPWIDGET_PIN_REQUEST`) are not handled; a widget whose provider was uninstalled shows "Widget not available" until removed; widgets that do not support resizing keep their initial span.
 
-### 6. Left-of-home Google Discover feed (v0.2.0)
+### 6. Left-of-home Google Discover feed (v0.2.0, updated in v0.3.0)
 - The feed page sits left of the first home page. When a provider is selected and connected, that provider draws the real **Google Discover overlay** in its own window above the launcher; OpenHome drives it with the same `startScroll` / `onScroll` / `endScroll` calls and window attachment that Lawnchair uses. Swipe to the page left of Home to open it; while the overlay is open, the bottom dock, search bar and page dots are hidden. Once the overlay covers the screen, the pager sits on the first home page underneath, so closing the feed reveals the home screen. Back or Home closes the feed.
 - **Feed provider picker** in **Settings > News feed > Feed provider**: the list starts with **None (not selected)** and nothing is auto-selected. It lists **Google app**, **Lawnfeed 4**, **AIDL Bridge**, **Discover Relay** (marking which are installed), then any other installed bridge that answers `com.android.launcher3.WINDOW_OVERLAY`. Choosing a provider that is not installed is refused with a toast.
 - **AIDL Bridge, launcher side:** OpenHome binds the selected package's overlay service with data `app://org.gobovr.openhome:<uid>?v=7&cv=9`. If the returned binder exposes `amirz.aidlbridge.IBridge`, OpenHome calls `bindService(IBridgeCallback, flags)` and uses the overlay binder delivered to the callback (this is how Lawnfeed, AIDL Bridge and Discover Relay work). Otherwise (Google app) the binder is used directly as the overlay. It then sends `windowAttached2` with the activity's window layout params, configuration and client options `15`, and calls `setActivityState`. On Android 14+ the bind flags include `BIND_ALLOW_ACTIVITY_STARTS` so a tapped card can open its link.
@@ -103,6 +116,7 @@ All features below are implemented in code and the non-UI logic is covered by 69
 - **Permissions and privacy:** the `INTERNET` permission is used only by the optional WebView fallback. Discover content is loaded by the provider app you select (and Shizuku/Discover Relay if used). No trackers, ads, analytics SDKs or crash reporters are included.
 - **Attribution and license compatibility:** the launcher-side bridge approach and AIDL files are adapted from Lawnchair (Apache-2.0). Discover Relay is Apache-2.0; it is not bundled. AIDL Bridge and Lawnfeed have **no license file** in their repositories at the time of writing, so no code was copied from them; OpenHome only speaks the same protocol for compatibility. Details are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) with the Apache-2.0 text in [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt). Apache-2.0 is compatible with GPL-3.0; the combined work stays GPL-3.0.
 - **Research sources:** [Lawnchair FeedBridge.kt](https://github.com/LawnchairLauncher/lawnchair/blob/main/lawnchair/src/app/lawnchair/FeedBridge.kt), [Lawnchair Google feed docs](https://docs.lawnchair.app/integrations/google-feed), [Lawnfeed](https://github.com/LawnchairLauncher/lawnfeed), [AIDLBridge](https://github.com/amirzaidi/AIDLBridge), [Discover Relay](https://github.com/nazmasterx/discover-relay-shizuku), and [Android Authority on the 2026 bridge breakage](https://www.androidauthority.com/google-discover-third-party-launchers-3747198).
+- **v0.3.0 swipe handling:** while the user drags from home towards the feed, `MainActivity` sends scroll progress to the provider; when the drag settles on the feed page and the provider is READY, it sends `startScroll`, `onScroll(1)` and `endScroll` if needed, then snaps the pager to the first home page under the overlay. A status callback without the attached bit no longer resets the connection, the Discover host page is blank, and the overlay's own close callback clears the swipe state and shows home.
 - **Still needs a real phone test:** overlay window size/insets and swipe sync, whether the provider accepts the launcher binding, the AIDL Bridge binder round trip, Discover Relay through Shizuku on the S25 Ultra, card taps opening links on Android 17, and closing with Back/Home. None of this can be verified without a device.
 
 ### 7. Settings and look
@@ -116,13 +130,15 @@ All features below are implemented in code and the non-UI logic is covered by 69
 
 ## What does not work (known limits)
 
-- **No on-device testing yet.** The APK builds and JVM tests pass, but no emulator or phone was available here. UI flows are unverified on hardware.
+- **No on-device testing yet.** The APK builds and JVM tests pass, but no emulator or phone was available here. UI flows are unverified on hardware. v0.3.0 fixes the swipe-up/swipe-down gestures and Discover swipe behaviour from Gobo's first phone report, but those fixes are also not yet verified on a phone.
+- **No Lawnchair home screen import.** Lawnchair can export a `.lawnchairbackup` zip (layout database `launcher.db`, protobuf `info.pb`, preferences XML/DataStore, screenshot and wallpaper). OpenHome does not read it yet. An import would need to: unzip the archive and read `info.pb` for the grid; open `launcher.db` and read the Launcher3 `Favorites` table (itemType, container, screen, cellX/cellY, spanX/spanY, title, intent/component, icon, appWidgetProvider); map app shortcuts by component key into OpenHome pages; restore widgets by allocating new `AppWidgetHost` ids and re-binding each widget provider through Android (widget ids cannot be copied); skip or report shortcuts and widgets that no longer exist; and map Lawnchair preferences such as grid size, dock and hidden apps where OpenHome has an equivalent. That is a separate feature and is not in v0.3.0.
 - **Google Discover needs a working provider.** On stock phones with Google app 17.82 or later, the Google app usually refuses connections from ordinary launchers, so selecting **Google app**, **Lawnfeed 4** or **AIDL Bridge** may time out or fail. Use **Discover Relay** with Shizuku (not bundled) or turn on the optional WebView fallback. Other runtime-found bridges are untrusted by default; pick only bridges you trust, because they receive window attachment and scroll calls.
 - **Discover overlay behaviour belongs to the provider.** OpenHome does not draw Discover cards or intercept card taps; card links depend on the provider launching them and on `BIND_ALLOW_ACTIVITY_STARTS` on Android 14+. Android 17 QPR2 may add further restrictions for patched/third-party providers. None of the Discover paths has been run on a phone here.
 - **Provider picker has no live status in Settings.** Connection errors and Retry appear on the feed page and in the setup card, not next to each provider row.
 - **Icon Pack Studio packs need an exported APK.** IPS's private format cannot be read; no root-free workaround exists.
 - Legacy/ADW icon packs only: no adaptive-icon layer parsing, no themed icons, no icon-pack `appfilter` provider API, no per-app icon override.
 - The dock holds 4 apps plus the pinned Apps button. It cannot scroll or hold more.
+- Swipe-up opens the drawer only from the home page body. A swipe that starts on a widget which consumes vertical touches, or on the dock/search bar, keeps that widget's or button's normal touch behaviour.
 - Categories are inclusive: an app keeps its automatic category while it is also in manual categories. Moving an app to another automatic category stores an override keyed by its package/activity; if an app update changes its launcher activity, the override may stop matching and the app falls back to automatic classification.
 - Widgets have no preview thumbnails in the picker, no true pixel resize, and no stacking. Some widgets ignore resize requests by design.
 - The optional WebView fallback does not share cookies with Google or the default browser in a controllable way; Google pages may ask for consent each time and the WebView's appearance is controlled by Google. It is a Google News page, not personalised Discover.
@@ -134,13 +150,13 @@ All features below are implemented in code and the non-UI logic is covered by 69
 
 Checks actually run in this workspace:
 
-- `./gradlew testDebugUnitTest`: **69 tests, 0 failures, 0 errors**. Test classes cover search URLs, category classification, drawer tabs/filtering, grid placement/reflow, widget sizing, the dock picker, icon-pack XML parsing, repository persistence/operations, and the new feed logic: page mode resolution (setup/connecting/Discover/error/WebView fallback), provider picker ordering/dedupe, AIDL overlay data URI and bind flags, and feed provider/fallback settings persistence.
-- `./gradlew assembleDebug`: **BUILD SUCCESSFUL**, APK at `app/build/outputs/apk/debug/app-debug.apk` (6,837,732 bytes, SHA-256 `09d2a2646d4661166d22d2c319efa3fb1e480555b1f3db77be272aac75a27237`).
-- `aapt2 dump badging`: package `org.gobovr.openhome`, versionCode `2`, versionName `0.2.0`, minSdk 26, targetSdk 37, label `OpenHome`, launchable activity `org.gobovr.openhome.MainActivity`, only the `INTERNET` permission plus AndroidX's internal receiver permission. The manifest also declares package-visibility queries for overlay providers and the named feed provider packages.
+- `./gradlew testDebugUnitTest`: **69 tests, 0 failures, 0 errors**. Test classes cover search URLs, category classification, drawer tabs/filtering, grid placement/reflow, widget sizing, the dock picker, icon-pack XML parsing, repository persistence/operations, and the feed logic: page mode resolution (setup/connecting/Discover/error/WebView fallback), provider picker ordering/dedupe, AIDL overlay data URI and bind flags, and feed provider/fallback settings persistence.
+- `./gradlew assembleDebug`: **BUILD SUCCESSFUL**, APK at `app/build/outputs/apk/debug/app-debug.apk` (6,748,046 bytes, SHA-256 `300431314dca11f85fc709e65eec41abc980c3b3f00792b86fe2c97009235979`).
+- `aapt2 dump badging`: package `org.gobovr.openhome`, versionCode `3`, versionName `0.3.0`, minSdk 26, targetSdk 37, label `OpenHome`, launchable activity `org.gobovr.openhome.MainActivity`, only the `INTERNET` permission plus AndroidX's internal receiver permission. The manifest also declares package-visibility queries for overlay providers and the named feed provider packages.
 - `apksigner verify`: verifies with APK Signature Scheme v2 using the standard Android Debug certificate.
 - `compileDebugAidl` generated the four AIDL interfaces (`amirz.aidlbridge.IBridge`, `IBridgeCallback`, `com.google.android.libraries.launcherclient.ILauncherOverlay`, `ILauncherOverlayCallback`) and the app compiled against them.
 
-Not tested here: launching on a device or emulator, touch gestures (drag/resize/long-press and the Discover swipe), **Google Discover with any provider** (Google app, Lawnfeed 4, AIDL Bridge, Discover Relay, runtime bridges), the AIDL Bridge binder round trip, Discover Relay through Shizuku, overlay window sizing/insets/z-order, provider scroll callbacks and open/close animation sync, card taps opening links on Android 17 with `BIND_ALLOW_ACTIVITY_STARTS`, widget binding and live widget updates, WebView rendering of Google News, real icon packs, default-home role flow, keyboard/IME insets, accessibility, rotation, multi-window, Samsung One UI specific behaviour, and battery/performance. These need a real-device pass on Gobo's Galaxy S25 Ultra (Android 17, arm64, Shizuku installed).
+Not tested here: launching on a device or emulator, touch gestures (swipe-up to open the drawer, swipe-down to close the drawer, drag/resize/long-press and the Discover swipe), **Google Discover with any provider** (Google app, Lawnfeed 4, AIDL Bridge, Discover Relay, runtime bridges), the AIDL Bridge binder round trip, Discover Relay through Shizuku, overlay window sizing/insets/z-order, provider scroll callbacks and open/close animation sync, card taps opening links on Android 17 with `BIND_ALLOW_ACTIVITY_STARTS`, widget binding and live widget updates, WebView rendering of Google News, real icon packs, default-home role flow, keyboard/IME insets, accessibility, rotation, multi-window, Samsung One UI specific behaviour, and battery/performance. These need a real-device pass on Gobo's Galaxy S25 Ultra (Android 17, arm64, Shizuku installed).
 
 ## Build from source
 

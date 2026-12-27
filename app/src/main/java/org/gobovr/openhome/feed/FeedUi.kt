@@ -79,11 +79,9 @@ fun buildFeedViewState(
             showSettings = true,
             showRelayLink = true,
         )
-        FeedPageMode.DISCOVER -> FeedViewState(
-            mode = FeedPageMode.DISCOVER,
-            title = "Google Discover",
-            message = "Loading the feed…",
-        )
+        // The provider's overlay window covers this page while connected. Keep the host page
+        // blank so a quick swipe never flashes a loading card.
+        FeedPageMode.DISCOVER -> FeedViewState(mode = FeedPageMode.DISCOVER)
         FeedPageMode.WEB -> FeedViewState(mode = FeedPageMode.WEB)
         FeedPageMode.ERROR -> {
             val reason = if (!providerInstalled) {

@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -46,6 +47,11 @@ class DrawerActivity : BaseActivity() {
     private var selectedTabId = DrawerModel.ALL_TAB_ID
     private var query = ""
     private var removeRepoListener: (() -> Unit)? = null
+    private var touchDownX = 0f
+    private var touchDownY = 0f
+    private var touchTracking = false
+    private var touchStartedAtTop = false
+    private val swipeCloseThreshold by lazy { Ui.dp(this, 72) + android.view.ViewConfiguration.get(this).scaledTouchSlop }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,6 +107,40 @@ class DrawerActivity : BaseActivity() {
         removeRepoListener?.invoke()
         removeRepoListener = null
         super.onDestroy()
+    }
+
+    /** Swipe down on the drawer (starting with the grid at the top) closes it. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touchDownX = ev.x
+                touchDownY = ev.y
+                touchTracking = true
+                touchStartedAtTop = !drawerGrid.canScrollVertically(-1)
+            }
+
+            MotionEvent.ACTION_UP -> {
+                if (touchTracking) {
+                    touchTracking = false
+                    val dx = ev.x - touchDownX
+                    val dy = ev.y - touchDownY
+                    if (touchStartedAtTop && dy > swipeCloseThreshold && dy > kotlin.math.abs(dx) * 1.4f &&
+                        !drawerGrid.canScrollVertically(-1)
+                    ) {
+                        closeDrawer()
+                        return true
+                    }
+                }
+            }
+
+            MotionEvent.ACTION_CANCEL -> touchTracking = false
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun closeDrawer() {
+        Ui.hideKeyboard(drawerSearch)
+        finish()
     }
 
     private fun drawerColumns(): Int {

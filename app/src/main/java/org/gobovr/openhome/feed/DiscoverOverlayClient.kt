@@ -241,6 +241,10 @@ class DiscoverOverlayClient(
             override fun overlayStatusChanged(status: Int) {
                 main.post {
                     if (overlay !== overlayInterface) return@post
+                    // Bit 1 means the overlay service is attached. A status without it (for
+                    // example while the feed closes) does not mean the binding is gone, so keep
+                    // the connection READY and let the scroll callback show the close. Only a
+                    // real service disconnect marks the provider as failed.
                     if (status and 1 != 0) {
                         cancelTimeout()
                         if (!ready) {
@@ -248,12 +252,6 @@ class DiscoverOverlayClient(
                             updatePhase(DiscoverPhase.READY, "")
                             listener.onOverlayScrollChanged(lastProgress)
                         }
-                    } else if (ready) {
-                        ready = false
-                        lastProgress = 0f
-                        listener.onOverlayScrollChanged(0f)
-                        updatePhase(DiscoverPhase.CONNECTING, "")
-                        scheduleTimeout(generation)
                     }
                 }
             }
