@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary">#2F5FD0</color>
+    <color name="onPrimary">#FFFFFFFF</color>
+    <color name="primaryContainer">#DCE6FF</color>
+    <color name="onPrimaryContainer">#0A1E4A</color>
+    <color name="secondary">#5B6475</color>
+    <color name="onSecondary">#FFFFFFFF</color>
+    <color name="secondaryContainer">#E0E6F2</color>
+    <color name="onSecondaryContainer">#1D2433</color>
+    <color name="surface">#FAFCFF</color>
+    <color name="onSurface">#171C24</color>
+    <color name="surfaceVariant">#E5EAF2</color>
+    <color name="onSurfaceVariant">#454C5A</color>
+    <color name="outline">#757C89</color>
+    <color name="outlineVariant">#C6CCD8</color>
+    <color name="error">#B3261E</color>
+    <color name="onError">#FFFFFFFF</color>
+
+    <color name="surfaceContainerLowest">#FFFFFFFF</color>
+    <color name="surfaceContainerLow">#F5F8FC</color>
+    <color name="surfaceContainer">#EEF2F8</color>
+    <color name="surfaceContainerHigh">#E8EDF4</color>
+    <color name="surfaceContainerHighest">#E1E6EE</color>
+    <color name="surfaceBright">#FAFCFF</color>
+    <color name="surfaceDim">#D8DDE6</color>
+
+    <color name="homePill">#F2FAFCFF</color>
+    <color name="homePillStroke">#339096A3</color>
+    <color name="homeSearchText">#171C24</color>
+    <color name="homeHint">#777E8C</color>
+    <color name="dockLabel">#171C24</color>
+    <color name="homeLabel">#FFFFFFFF</color>
+
+    <color name="chipBg">#E9EDF5</color>
+    <color name="chipSelectedBg">#DCE6FF</color>
+    <color name="chipText">#454C5A</color>
+    <color name="chipSelectedText">#0A1E4A</color>
+    <color name="selectionOutline">#2F5FD0</color>
+    <color name="widgetButtonBg">#E8EDF4</color>
+    <color name="iconBg">#2F5FD0</color>
+    <color name="scrim">#66000000</color>
+</resources>

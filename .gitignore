@@ -1,0 +1,24 @@
+# Gradle / Android
+.gradle/
+.gradle-home/
+.kotlin/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local toolchain and scratch files (never committed)
+.toolchain/
+.cache/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# OS files
+.DS_Store
+Thumbs.db
