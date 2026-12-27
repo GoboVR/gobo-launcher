@@ -50,7 +50,12 @@ import org.gobovr.openhome.core.WidgetSizing
 import org.gobovr.openhome.data.HomeItem
 import org.gobovr.openhome.data.HomePage
 import org.gobovr.openhome.data.LauncherState
-import org.gobovr.openhome.ui.FeedPageView
+import org.gobovr.openhome.feed.DiscoverOverlayClient
+import org.gobovr.openhome.feed.DiscoverPhase
+import org.gobovr.openhome.feed.DiscoverProtocol
+import org.gobovr.openhome.feed.FeedProviders
+import org.gobovr.openhome.feed.FeedViewState
+import org.gobovr.openhome.feed.buildFeedViewState
 import org.gobovr.openhome.ui.HomePageView
 import org.gobovr.openhome.ui.HomePagerAdapter
 import org.gobovr.openhome.ui.ShortcutView
@@ -93,6 +98,19 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
     private var removeRepoListener: (() -> Unit)? = null
     private var receiverRegistered = false
     private val indicatorDots = ArrayList<View>()
+
+    private lateinit var discoverClient: DiscoverOverlayClient
+    private var discoverPhase: DiscoverPhase = DiscoverPhase.IDLE
+    private var discoverDetail: String = ""
+    private var discoverProgress = 0f
+    private var discoverOverlayVisible = false
+    private var discoverOverlayOpen = false
+    private var activityStarted = false
+    private var activeDiscoverProvider: String? = null
+    private var activeProviderInstalled = false
+    private var feedScrollActive = false
+    private var feedSwipeAttempted = false
+    private var pagerScrollState = ViewPager2.SCROLL_STATE_IDLE
 
     private data class PendingWidget(
         val widgetId: Int,
@@ -165,11 +183,31 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
                 if (isRendering) return
                 handlePageSelected(position)
             }
+
+            override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+                if (isRendering) return
+                handlePageScrolled(position, positionOffset)
+            }
+
+            override fun onPageScrollStateChanged(state: Int) {
+                if (isRendering) return
+                handlePageScrollStateChanged(state)
+            }
         })
 
         setupBottomControls()
         setupEditToolbar()
         setupSearchBar()
+
+        discoverClient = DiscoverOverlayClient(this, object : DiscoverOverlayClient.Listener {
+            override fun onPhaseChanged(phase: DiscoverPhase, detail: String) {
+                handleDiscoverPhaseChange(phase, detail)
+            }
+
+            override fun onOverlayScrollChanged(progress: Float) {
+                handleDiscoverScrollChanged(progress)
+            }
+        })
 
         currentHomePage = repo.currentPage.coerceIn(0, repo.state.pages.lastIndex)
         removeRepoListener = repo.addListener { renderAll() }
@@ -182,6 +220,10 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
                 }
                 if (selectedItem != null) {
                     clearEditSelection()
+                    return
+                }
+                if (discoverOverlayVisible && discoverPhase == DiscoverPhase.READY) {
+                    discoverClient.closeOverlay()
                     return
                 }
                 val feedOffset = adapter.feedOffset
@@ -202,10 +244,33 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
     override fun onStart() {
         super.onStart()
         registerPackageReceiver()
+        activityStarted = true
+        syncDiscoverBinding()
+        renderFeedUi()
         loadApps()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::discoverClient.isInitialized) discoverClient.onResume()
+    }
+
+    override fun onPause() {
+        if (::discoverClient.isInitialized) discoverClient.onPause()
+        super.onPause()
+    }
+
     override fun onStop() {
+        activityStarted = false
+        activeDiscoverProvider = null
+        feedScrollActive = false
+        feedSwipeAttempted = false
+        discoverOverlayVisible = false
+        discoverOverlayOpen = false
+        discoverProgress = 0f
+        discoverPhase = DiscoverPhase.IDLE
+        discoverDetail = ""
+        if (::discoverClient.isInitialized) discoverClient.onStop()
         unregisterPackageReceiver()
         super.onStop()
     }
@@ -213,6 +278,7 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
     override fun onDestroy() {
         removeRepoListener?.invoke()
         removeRepoListener = null
+        if (::discoverClient.isInitialized) discoverClient.destroy()
         adapter.destroy()
         runCatching { appWidgetHost.stopListening() }
         detachAllWidgetViews()
@@ -227,12 +293,19 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
         Ui.hideKeyboard(searchInput)
         repo.setCurrentPage(0)
         currentHomePage = 0
+        if (discoverOverlayVisible && ::discoverClient.isInitialized) discoverClient.closeOverlay()
+        discoverOverlayVisible = false
+        discoverOverlayOpen = false
+        discoverProgress = 0f
+        feedScrollActive = false
+        feedSwipeAttempted = false
         val target = adapter.feedOffset
         isRendering = true
         if (pager.currentItem != target) pager.setCurrentItem(target, false)
+        pagerScrollState = ViewPager2.SCROLL_STATE_IDLE
         isRendering = false
         adapter.setFeedVisible(false)
-        bottomControls.visibility = View.VISIBLE
+        updateBottomChrome()
         updateIndicatorActive(0)
     }
 
@@ -340,6 +413,7 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
         val state = repo.state
         val settings = state.settings
         currentHomePage = repo.currentPage.coerceIn(0, state.pages.lastIndex)
+        if (activityStarted) syncDiscoverBinding()
 
         if (selectedItem != null && repo.findItem(selectedItem!!.id) == null) {
             selectedItem = null
@@ -354,15 +428,16 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
         pageIndicator.visibility = if (settings.showPageIndicator) View.VISIBLE else View.GONE
         dock.visibility = if (settings.showDock) View.VISIBLE else View.GONE
         searchPill.visibility = if (settings.showSearchBar) View.VISIBLE else View.GONE
-        bottomControls.visibility = if (onFeed) View.INVISIBLE else View.VISIBLE
 
         renderDock(state)
         buildPageIndicator(state.pages.size, currentHomePage)
 
         val feedOffset = if (settings.showFeed) 1 else 0
         val target = if (onFeed) 0 else currentHomePage + feedOffset
+        val feedState = buildCurrentFeedState(visible = onFeed)
         isRendering = true
         adapter.setBottomInset(bottomInsetPx())
+        adapter.setFeedState(feedState)
         adapter.submit(
             newPages = state.pages,
             newShowFeed = settings.showFeed,
@@ -372,9 +447,11 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
             isFeedVisible = onFeed,
         )
         if (pager.currentItem != target) pager.setCurrentItem(target, false)
+        pagerScrollState = ViewPager2.SCROLL_STATE_IDLE
         hasRendered = true
         isRendering = false
         adapter.setFeedVisible(onFeed)
+        updateBottomChrome()
 
         if (iconPackRequested && requestedIconPack != settings.iconPackPackage) {
             loadApps()
@@ -477,8 +554,8 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
         clearEditSelection()
         val feedOffset = adapter.feedOffset
         val isFeed = adapter.feedEnabled && position == 0
-        bottomControls.visibility = if (isFeed) View.INVISIBLE else View.VISIBLE
         adapter.setFeedVisible(isFeed)
+        updateBottomChrome()
         if (isFeed) {
             Ui.hideKeyboard(searchInput)
         } else {
@@ -487,6 +564,172 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
             repo.setCurrentPage(homeIndex)
             updateIndicatorActive(homeIndex)
         }
+    }
+
+    // ---------------------------------------------------------------- Discover overlay
+
+    /** Drives the Discover overlay while the user swipes from the first home page to the feed. */
+    private fun handlePageScrolled(position: Int, positionOffset: Float) {
+        if (!adapter.feedEnabled || adapter.feedOffset != 1) return
+        if (discoverPhase != DiscoverPhase.READY) return
+        if (pager.currentItem != 1 || position != 0) return
+        if (discoverOverlayOpen) return
+        val progress = (1f - positionOffset).coerceIn(0f, 1f)
+        if (!feedScrollActive) {
+            if (progress <= 0.001f) return
+            feedScrollActive = true
+            discoverClient.startScroll()
+        }
+        discoverClient.scrollTo(progress)
+    }
+
+    private fun handlePageScrollStateChanged(state: Int) {
+        pagerScrollState = state
+        if (state != ViewPager2.SCROLL_STATE_IDLE) return
+        if (feedScrollActive) {
+            feedScrollActive = false
+            discoverClient.endScroll()
+            if (adapter.feedEnabled && pager.currentItem == 0 && discoverPhase == DiscoverPhase.READY) {
+                feedSwipeAttempted = true
+            }
+        }
+        val atFeedPage = adapter.feedEnabled && pager.currentItem == 0
+        if (atFeedPage) {
+            if (discoverPhase == DiscoverPhase.READY) {
+                if (discoverOverlayOpen) {
+                    snapHomeUnderOverlay()
+                } else if (!feedSwipeAttempted) {
+                    maybeAutoOpenDiscover()
+                }
+            }
+        } else {
+            val wasAttempting = feedSwipeAttempted || discoverOverlayVisible
+            feedSwipeAttempted = false
+            if (wasAttempting && discoverPhase == DiscoverPhase.READY && !discoverOverlayOpen) {
+                discoverClient.closeOverlay()
+            }
+        }
+        if (hasRendered) {
+            val feedVisibleNow = adapter.feedEnabled && pager.currentItem == 0
+            adapter.setFeedState(buildCurrentFeedState(visible = feedVisibleNow))
+            updateBottomChrome()
+        }
+    }
+
+    /** Opens the overlay when the user is already on the feed page but the provider was connecting. */
+    private fun maybeAutoOpenDiscover() {
+        if (!hasRendered || discoverPhase != DiscoverPhase.READY) return
+        if (!adapter.feedEnabled || pager.currentItem != 0 || pagerScrollState != ViewPager2.SCROLL_STATE_IDLE) return
+        if (feedScrollActive || feedSwipeAttempted || discoverOverlayVisible) return
+        feedSwipeAttempted = true
+        discoverClient.startScroll()
+        discoverClient.scrollTo(1f)
+        discoverClient.endScroll()
+    }
+
+    /**
+     * Once the provider's overlay window covers the feed page, park the pager on the first home
+     * page underneath. Closing the overlay then reveals the home screen instead of the host page.
+     */
+    private fun snapHomeUnderOverlay() {
+        val target = adapter.feedOffset
+        if (pager.currentItem == target) return
+        isRendering = true
+        pager.setCurrentItem(target, false)
+        isRendering = false
+        currentHomePage = 0
+        repo.setCurrentPage(0)
+        if (indicatorDots.isNotEmpty()) updateIndicatorActive(0)
+        adapter.setFeedVisible(false)
+        updateBottomChrome()
+    }
+
+    private fun syncDiscoverBinding() {
+        if (!::discoverClient.isInitialized) return
+        val settings = repo.state.settings
+        val candidate = settings.feedProvider?.takeIf { it.isNotBlank() }
+        activeProviderInstalled = candidate != null && FeedProviders.isInstalled(this, candidate)
+        val desired = candidate?.takeIf { activityStarted && settings.showFeed && activeProviderInstalled }
+        if (desired != activeDiscoverProvider) {
+            activeDiscoverProvider = desired
+            discoverProgress = 0f
+            discoverOverlayVisible = false
+            discoverOverlayOpen = false
+            feedScrollActive = false
+            feedSwipeAttempted = false
+            discoverClient.onStart(desired)
+            if (desired == null) {
+                discoverPhase = DiscoverPhase.IDLE
+                discoverDetail = ""
+            }
+        }
+    }
+
+    private fun handleDiscoverPhaseChange(phase: DiscoverPhase, detail: String) {
+        discoverPhase = phase
+        discoverDetail = detail
+        if (phase == DiscoverPhase.FAILED) {
+            discoverProgress = 0f
+            discoverOverlayVisible = false
+            discoverOverlayOpen = false
+            feedScrollActive = false
+            feedSwipeAttempted = false
+        }
+        if (phase == DiscoverPhase.READY) maybeAutoOpenDiscover()
+        renderFeedUi()
+    }
+
+    /** Progress reported by the provider while it opens or closes its own overlay window. */
+    private fun handleDiscoverScrollChanged(progress: Float) {
+        if (discoverPhase != DiscoverPhase.READY) return
+        val value = progress.coerceIn(0f, 1f)
+        discoverProgress = value
+        val visible = value > 0.01f
+        val open = value >= 0.99f
+        val wasOpen = discoverOverlayOpen
+        discoverOverlayVisible = visible
+        discoverOverlayOpen = open
+        val feedPageCurrent = adapter.feedEnabled && pager.currentItem == 0
+        if (pagerScrollState == ViewPager2.SCROLL_STATE_IDLE && feedPageCurrent) {
+            if (open || (wasOpen && !open)) snapHomeUnderOverlay()
+        }
+        if (!visible && pager.currentItem != 0) {
+            feedSwipeAttempted = false
+        }
+        if (hasRendered) {
+            val feedVisibleNow = adapter.feedEnabled && pager.currentItem == 0
+            adapter.setFeedState(buildCurrentFeedState(visible = feedVisibleNow))
+            updateBottomChrome()
+        }
+    }
+
+    private fun renderFeedUi() {
+        if (!hasRendered || !::adapter.isInitialized) return
+        val visible = adapter.feedEnabled && pager.currentItem == 0
+        adapter.setFeedState(buildCurrentFeedState(visible = visible))
+        updateBottomChrome()
+    }
+
+    private fun buildCurrentFeedState(visible: Boolean): FeedViewState {
+        val settings = repo.state.settings
+        val providerPackage = settings.feedProvider?.takeIf { it.isNotBlank() }
+        val label = providerPackage?.let { FeedProviders.labelFor(this, it) }.orEmpty()
+        return buildFeedViewState(
+            showFeed = settings.showFeed,
+            providerPackage = providerPackage,
+            providerLabel = label,
+            providerInstalled = providerPackage != null && activeProviderInstalled,
+            discoverPhase = discoverPhase,
+            discoverDetail = discoverDetail,
+            webFallback = settings.feedWebFallback,
+            visible = visible,
+        )
+    }
+
+    private fun updateBottomChrome() {
+        val feedPage = hasRendered && adapter.feedEnabled && pager.currentItem == 0
+        val hide = feedPage || (discoverOverlayVisible && discoverPhase == DiscoverPhase.READY)
+        bottomControls.visibility = if (hide) View.INVISIBLE else View.VISIBLE
     }
 
     private fun loadApps() {
@@ -510,6 +753,34 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
     }
 
     // ---------------------------------------------------------------- HomePagerAdapter callbacks
+
+    override fun onFeedSettingsRequested() {
+        startActivity(Intent(this, SettingsActivity::class.java))
+    }
+
+    override fun onFeedRelayRequested() {
+        Ui.openUrl(this, DiscoverProtocol.DISCOVER_RELAY_URL)
+    }
+
+    override fun onFeedRetryRequested() {
+        val pkg = repo.state.settings.feedProvider?.takeIf { it.isNotBlank() } ?: return
+        if (!FeedProviders.isInstalled(this, pkg)) {
+            activeProviderInstalled = false
+            renderFeedUi()
+            return
+        }
+        activeProviderInstalled = true
+        activeDiscoverProvider = pkg
+        discoverProgress = 0f
+        discoverOverlayVisible = false
+        discoverOverlayOpen = false
+        feedScrollActive = false
+        feedSwipeAttempted = false
+        discoverPhase = DiscoverPhase.CONNECTING
+        discoverDetail = ""
+        discoverClient.reconnect(pkg)
+        renderFeedUi()
+    }
 
     override fun bindHomePage(
         view: HomePageView,

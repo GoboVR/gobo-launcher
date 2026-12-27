@@ -28,6 +28,10 @@ data class LauncherSettings(
     val showSearchBar: Boolean = true,
     val showPageIndicator: Boolean = true,
     val showFeed: Boolean = true,
+    /** Package name of the chosen Discover feed provider. Null means nothing is selected. */
+    val feedProvider: String? = null,
+    /** Optional Google News WebView fallback. Off by default. */
+    val feedWebFallback: Boolean = false,
     val promptDefaultHome: Boolean = true,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val hiddenApps: Set<String> = emptySet(),

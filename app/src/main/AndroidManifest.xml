@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only for the optional Google News web feed. No other network access is used. -->
+    <!-- Only for the optional Google News WebView fallback. Discover uses the selected provider. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Android 11+ package visibility: launchable apps, standard icon packs, Icon Pack Studio. -->
@@ -32,6 +32,15 @@
             <action android:name="com.anddoes.launcher.THEME" />
         </intent>
         <package android:name="ginlemon.iconpackstudio" />
+        <!-- Android 11+ package visibility: Discover feed providers and the AIDL Bridge action. -->
+        <intent>
+            <action android:name="com.android.launcher3.WINDOW_OVERLAY" />
+            <data android:scheme="app" />
+        </intent>
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="app.lawnchair.lawnfeed" />
+        <package android:name="amirz.aidlbridge" />
+        <package android:name="dev.discoverrelay" />
     </queries>
 
     <application

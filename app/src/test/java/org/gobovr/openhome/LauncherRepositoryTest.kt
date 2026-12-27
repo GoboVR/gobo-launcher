@@ -44,6 +44,8 @@ class LauncherRepositoryTest {
         assertTrue(repo.state.dock.isEmpty())
         assertEquals(0, repo.currentPage)
         assertTrue(repo.state.settings.showFeed)
+        assertNull(repo.state.settings.feedProvider)
+        assertFalse(repo.state.settings.feedWebFallback)
         assertTrue(repo.state.settings.showDock)
         assertTrue(repo.state.settings.showSearchBar)
         assertTrue(repo.state.settings.showPageIndicator)
@@ -380,6 +382,23 @@ class LauncherRepositoryTest {
         assertEquals(2, repo.state.pages[0].items.map { it.id }.toSet().size)
         assertEquals(setOf("com.a/.Main", "com.b/.Main"), repo.state.pages[0].items.mapNotNull { it.componentKey }.toSet())
         assertTrue(GridLayoutHelper.isValidLayout(repo.state.pages, 4, 4))
+    }
+
+    @Test
+    fun feedProviderAndWebFallbackPersistAndNothingIsAutoSelected() {
+        val storage = InMemoryStorage()
+        val repo = newRepo(storage)
+        assertNull(repo.state.settings.feedProvider)
+        assertFalse(repo.state.settings.feedWebFallback)
+
+        repo.setFeedWebFallback(true)
+        repo.setFeedProvider(" dev.discoverrelay ")
+        val restored = newRepo(storage).state.settings
+        assertEquals("dev.discoverrelay", restored.feedProvider)
+        assertTrue(restored.feedWebFallback)
+
+        repo.setFeedProvider("   ")
+        assertNull(newRepo(storage).state.settings.feedProvider)
     }
 
     @Test

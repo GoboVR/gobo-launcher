@@ -3,10 +3,13 @@ package org.gobovr.openhome.ui
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import org.gobovr.openhome.data.HomePage
+import org.gobovr.openhome.feed.FeedPageMode
+import org.gobovr.openhome.feed.FeedViewState
 
 /**
- * Pages for the main ViewPager2: optional feed page at index 0, then home pages. The feed
- * WebView is created lazily by its view and only loads when the feed page is actually shown.
+ * Pages for the main ViewPager2: optional feed page at index 0, then home pages. The feed page
+ * hosts the Google Discover overlay (drawn by the selected provider in its own window), setup
+ * cards, or the optional Google News WebView fallback, which loads only when first shown.
  */
 class HomePagerAdapter(private val callbacks: Callbacks) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     interface Callbacks {
@@ -18,6 +21,16 @@ class HomePagerAdapter(private val callbacks: Callbacks) : RecyclerView.Adapter<
             selectedMinSpanX: Int,
             selectedMinSpanY: Int,
         )
+
+        fun onFeedSettingsRequested()
+        fun onFeedRelayRequested()
+        fun onFeedRetryRequested()
+    }
+
+    private val feedListener = object : FeedPageView.Listener {
+        override fun onOpenFeedSettings() = callbacks.onFeedSettingsRequested()
+        override fun onOpenDiscoverRelay() = callbacks.onFeedRelayRequested()
+        override fun onRetryFeed() = callbacks.onFeedRetryRequested()
     }
 
     private var pages: List<HomePage> = listOf(HomePage())
@@ -26,6 +39,7 @@ class HomePagerAdapter(private val callbacks: Callbacks) : RecyclerView.Adapter<
     private var boundMinSpanX = 1
     private var boundMinSpanY = 1
     private var feedVisible = false
+    private var feedState: FeedViewState = FeedViewState(FeedPageMode.NONE)
     private var bottomInsetPx = 0
 
     private var feedView: FeedPageView? = null
@@ -49,9 +63,16 @@ class HomePagerAdapter(private val callbacks: Callbacks) : RecyclerView.Adapter<
         boundMinSpanX = newMinSpanX
         boundMinSpanY = newMinSpanY
         feedVisible = isFeedVisible
+        feedState = feedState.copy(visible = isFeedVisible)
         if (!showFeed) releaseFeed()
         notifyDataSetChanged()
-        if (feedVisible) feedView?.loadIfNeeded()
+        feedView?.render(feedState)
+    }
+
+    /** Updates the feed page content without rebinding home pages. */
+    fun setFeedState(state: FeedViewState) {
+        feedState = state.copy(visible = feedVisible)
+        feedView?.render(feedState)
     }
 
     /** Updates selection state without rebinding pages (used when a long-press starts). */
@@ -80,8 +101,10 @@ class HomePagerAdapter(private val callbacks: Callbacks) : RecyclerView.Adapter<
     }
 
     fun setFeedVisible(visible: Boolean) {
+        if (feedVisible == visible) return
         feedVisible = visible
-        if (visible) feedView?.loadIfNeeded()
+        feedState = feedState.copy(visible = visible)
+        feedView?.render(feedState)
     }
 
     fun releaseFeed() {
@@ -105,7 +128,7 @@ class HomePagerAdapter(private val callbacks: Callbacks) : RecyclerView.Adapter<
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
         return if (viewType == TYPE_FEED) {
-            val view = FeedPageView(parent.context).apply { this.layoutParams = layoutParams }
+            val view = FeedPageView(parent.context, feedListener).apply { this.layoutParams = layoutParams }
             FeedViewHolder(view)
         } else {
             val view = HomePageView(parent.context).apply {
@@ -121,7 +144,7 @@ class HomePagerAdapter(private val callbacks: Callbacks) : RecyclerView.Adapter<
         when (holder) {
             is FeedViewHolder -> {
                 feedView = holder.view
-                if (feedVisible) holder.view.loadIfNeeded()
+                holder.view.render(feedState)
             }
             is HomeViewHolder -> {
                 val pageIndex = position - feedOffset

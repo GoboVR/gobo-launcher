@@ -21,6 +21,8 @@ object LauncherJson {
             put("showSearchBar", settings.showSearchBar)
             put("showPageIndicator", settings.showPageIndicator)
             put("showFeed", settings.showFeed)
+            put("feedProvider", settings.feedProvider ?: JSONObject.NULL)
+            put("feedWebFallback", settings.feedWebFallback)
             put("promptDefaultHome", settings.promptDefaultHome)
             put("theme", settings.theme.name)
             put("hiddenApps", JSONArray(settings.hiddenApps.toList()))
@@ -103,6 +105,11 @@ object LauncherJson {
         } else {
             null
         }
+        val feedProvider = if (json.has("feedProvider") && !json.isNull("feedProvider")) {
+            json.optString("feedProvider").takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
         return LauncherSettings(
             gridColumns = json.optInt("gridColumns", 5),
             gridRows = json.optInt("gridRows", 5),
@@ -111,6 +118,8 @@ object LauncherJson {
             showSearchBar = json.optBoolean("showSearchBar", true),
             showPageIndicator = json.optBoolean("showPageIndicator", true),
             showFeed = json.optBoolean("showFeed", true),
+            feedProvider = feedProvider,
+            feedWebFallback = json.optBoolean("feedWebFallback", false),
             promptDefaultHome = json.optBoolean("promptDefaultHome", true),
             theme = theme,
             hiddenApps = stringList(json.optJSONArray("hiddenApps")).filter { it.isNotBlank() }.toSet(),

@@ -68,6 +68,7 @@ class LauncherRepository(
             iconSizeDp = s.iconSizeDp.coerceIn(MIN_ICON_SIZE_DP, MAX_ICON_SIZE_DP),
             hiddenApps = s.hiddenApps.filter { it.isNotBlank() }.toSet(),
             iconPackPackage = s.iconPackPackage?.trim()?.takeIf { it.isNotEmpty() },
+            feedProvider = s.feedProvider?.trim()?.takeIf { it.isNotEmpty() },
             autoCategoryNames = s.autoCategoryNames.entries.mapNotNull { (key, value) ->
                 val category = runCatching { AutoCategory.valueOf(key) }.getOrNull() ?: return@mapNotNull null
                 val clean = value.trim()
@@ -346,6 +347,14 @@ class LauncherRepository(
         update { it.copy(settings = it.settings.copy(showPageIndicator = visible)) }
 
     fun setFeedEnabled(enabled: Boolean) = update { it.copy(settings = it.settings.copy(showFeed = enabled)) }
+
+    /** Sets the Feed provider package, or null for no selection. Nothing is auto-selected. */
+    fun setFeedProvider(packageName: String?) = update {
+        it.copy(settings = it.settings.copy(feedProvider = packageName?.trim()?.takeIf { pkg -> pkg.isNotEmpty() }))
+    }
+
+    fun setFeedWebFallback(enabled: Boolean) =
+        update { it.copy(settings = it.settings.copy(feedWebFallback = enabled)) }
 
     fun setPromptDefaultHome(enabled: Boolean) =
         update { it.copy(settings = it.settings.copy(promptDefaultHome = enabled)) }

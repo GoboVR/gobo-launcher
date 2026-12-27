@@ -17,6 +17,8 @@ import org.gobovr.openhome.core.AutoCategory
 import org.gobovr.openhome.data.GRID_CHOICES
 import org.gobovr.openhome.data.ICON_SIZE_CHOICES_DP
 import org.gobovr.openhome.data.ThemeMode
+import org.gobovr.openhome.feed.DiscoverProtocol
+import org.gobovr.openhome.feed.FeedProviders
 import org.gobovr.openhome.icons.IconPackManager
 import org.gobovr.openhome.ui.Ui
 
@@ -90,10 +92,32 @@ class SettingsActivity : BaseActivity() {
 
         content.addView(Ui.sectionHeader(this, "News feed"))
         content.addView(toggleRow(
-            "Google News feed",
-            "Swipe to the left page. Shows news.google.com in a web view; links open in your browser.",
+            "Show feed page",
+            "Swipe to the page left of Home for Google Discover (or the optional web page fallback).",
             s.showFeed,
         ) { repo.setFeedEnabled(it) })
+        val providerPkg = s.feedProvider?.takeIf { it.isNotBlank() }
+        val providerSummary = if (providerPkg == null) {
+            "None (not selected)"
+        } else {
+            val label = FeedProviders.labelFor(this, providerPkg)
+            if (FeedProviders.isInstalled(this, providerPkg)) "$label selected" else "$label (not installed)"
+        }
+        content.addView(valueRow(
+            title = "Feed provider",
+            summary = "$providerSummary · choose Google app, Lawnfeed 4, AIDL Bridge, Discover Relay, or another installed bridge.",
+        ) { showFeedProviderDialog() })
+        content.addView(toggleRow(
+            "Use web page fallback",
+            "Off by default. If no Discover provider connects, show news.google.com in a web view instead. Links open in your browser.",
+            s.feedWebFallback,
+        ) { repo.setFeedWebFallback(it) })
+        content.addView(valueRow(
+            title = "Feed not connecting?",
+            summary = "On Google app 17.82 and later, the installed Google app may refuse the connection. " +
+                "Discover Relay may work instead; it needs Shizuku. Tap for Discover Relay on GitHub:\n" +
+                DiscoverProtocol.DISCOVER_RELAY_URL,
+        ) { Ui.openUrl(this, DiscoverProtocol.DISCOVER_RELAY_URL) })
 
         content.addView(Ui.sectionHeader(this, "Appearance"))
         val themeSummary = when (s.theme) {
@@ -174,6 +198,29 @@ class SettingsActivity : BaseActivity() {
             repo.setIconSize(ICON_SIZE_CHOICES_DP[which])
             refreshSettings()
         }
+    }
+
+    private fun showFeedProviderDialog() {
+        val selected = repo.state.settings.feedProvider
+        val choices = FeedProviders.choices(this)
+        val labels = choices.map { choice ->
+            if (choice.installed) choice.label else "${choice.label} (not installed)"
+        }.toTypedArray()
+        val checked = choices.indexOfFirst { it.packageName == selected }.coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Feed provider")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                val choice = choices[which]
+                if (choice.packageName != null && !choice.installed) {
+                    Toast.makeText(this, "${choice.label} is not installed", Toast.LENGTH_SHORT).show()
+                } else {
+                    repo.setFeedProvider(choice.packageName)
+                }
+                dialog.dismiss()
+                refreshSettings()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showThemeDialog(current: ThemeMode) {
