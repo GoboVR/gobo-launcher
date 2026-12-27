@@ -1,14 +1,14 @@
 # OpenHome (placeholder name)
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Version: v0.3.0](https://img.shields.io/badge/Version-v0.3.0-blue.svg)](https://github.com/GoboVR/gobo-launcher/releases/tag/v0.3.0)
+[![Version: v0.4.0](https://img.shields.io/badge/Version-v0.4.0-blue.svg)](https://github.com/GoboVR/gobo-launcher/releases/tag/v0.4.0)
 [![Platform: Android](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)](#tested-and-not-tested)
 [![Language: Kotlin](https://img.shields.io/badge/Language-Kotlin-7F52FF?logo=kotlin&logoColor=white)](#tech-stack)
 [![AI--assisted: Codebuff](https://img.shields.io/badge/AI--assisted-Codebuff-blue)](#ai-assistance-warning)
 [![Last commit](https://img.shields.io/github/last-commit/GoboVR/gobo-launcher)](https://github.com/GoboVR/gobo-launcher/commits/main)
 
 > [!WARNING]
-> **AI-assisted.** This project was written with an AI coding assistant (Codebuff) and only lightly reviewed by a human. It has **not yet been run on a phone or emulator**. A launcher is a privileged default app: it draws your home screen, hosts widgets, and starts other apps. The unit tests and build checks below pass, but gestures, widgets, the Google Discover feed bridge (overlay window, provider binding, AIDL Bridge, Shizuku relay), the WebView fallback, icon packs, and the default-home flow are unverified on a device. Read the code and test the app in a safe place first: install the debug APK, read the known-limits list, and test it on your own phone before using it as your daily home app. Do not rely on it as your only launcher until you have done that.
+> **AI-assisted.** This project was written with an AI coding assistant (Codebuff) and only lightly reviewed by a human. It has **not yet been run on a phone or emulator** in the build workspace. A launcher is a privileged default app: it draws your home screen, hosts widgets, and starts other apps. The unit tests and build checks below pass, but gestures, widgets, the Google Discover feed bridge (overlay window, provider binding, AIDL Bridge, Shizuku relay), the WebView fallback, icon packs, folders, the Lawnchair import screen, and the default-home flow are unverified on a device. Read the code and test the app in a safe place first: install the debug APK, read the known-limits list, and test it on your own phone before using it as your daily home app. Do not rely on it as your only launcher until you have done that.
 
 A clean, minimal, classic Smart Launcher / AOSP-style home screen for Android. It is free and open source (GPL-3.0), with no ads, no tracking, and no analytics. The app name **OpenHome** is a placeholder; it is easy to rename (see [Rename the app](#rename-the-app)).
 
@@ -17,6 +17,7 @@ Built for Gobo's Samsung Galaxy S25 Ultra (arm64, Android 17 / API 37). It shoul
 ## Download and install
 
 - Latest release and APK: **https://github.com/GoboVR/gobo-launcher/releases/latest**
+- v0.4.0 release: **https://github.com/GoboVR/gobo-launcher/releases/tag/v0.4.0** (`app-debug.apk`)
 - v0.3.0 release: **https://github.com/GoboVR/gobo-launcher/releases/tag/v0.3.0** (`app-debug.apk`)
 - v0.2.0 release: **https://github.com/GoboVR/gobo-launcher/releases/tag/v0.2.0** (`app-debug.apk`)
 - First release: **https://github.com/GoboVR/gobo-launcher/releases/tag/v0.1.0** (`app-debug.apk`)
@@ -24,6 +25,18 @@ Built for Gobo's Samsung Galaxy S25 Ultra (arm64, Android 17 / API 37). It shoul
 - Install with `adb install -r app-debug.apk`, or copy the APK to the phone and open it with a file manager.
 - On first launch the app asks to become the default home app. You can also open **Settings > Apps > Choose default apps > Home app** on the phone and pick OpenHome. After that, press Home and choose OpenHome if Android asks.
 - If you later rename the application id, Android treats it as a different app. Uninstall the old one first or expect two icons.
+
+## Changes in v0.4.0
+- **Import your home screen from Lawnchair.** **Settings > Backup and import > Import Lawnchair home screen** takes a Lawnchair backup file. Phones often do not know `.lawnchairbackup`, so the picker accepts any file, including `.zip`; the file is checked by its contents, not its name.
+  - Reads `launcher.db` (`favorites`: apps, folders and their apps, widgets), `info.pb` and `com.android.launcher3.prefs.xml` (grid size, page order), and `preferences.preferences_pb` (hidden apps and other Lawnchair settings).
+  - Recreates pages, app shortcuts (matched by package/activity, with a package fallback when an app renamed its launcher activity), the dock (4 apps, left-to-right), and folders (named tiles that open a sheet of their apps). Hidden apps from Lawnchair are merged with yours.
+  - **The whole file is checked before anything changes.** A bad file (not a zip, no `launcher.db`, bad database, missing favorites table) shows a plain error and leaves your current home screen untouched. The new layout is written in one step and reloads the same at next start.
+  - **Widgets cannot be copied** because Android widget ids do not transfer. They are skipped and listed in the import summary, with size, page, row and column, so you can add them again with **long-press empty home > Add widget**. Widget providers that are not installed are marked too.
+  - The summary also lists apps placed, folders made (with app counts), the dock, empty pages left by skipped widgets, items not found on this phone, and which Lawnchair settings were applied or skipped (grid, icon pack, hidden apps, search bar; feed provider, themed icons, At a Glance, double-tap gesture, search algorithm).
+  - The icon pack is applied only if it is installed as an exported icon pack APK; otherwise the import says it was skipped. OpenHome's own feed provider is never changed by an import.
+- **Folders on the home screen.** A folder is a 1×1 tile with up to four mini app icons and a label. Tap it to open a sheet with all its apps; tap an app there to open it. Long-press to move it to another page or remove it (removing a folder removes its shortcuts from the home screen only; apps stay installed).
+- Added **4 × 6** to the grid size choices, so Gobo's 4-column, 6-row Lawnchair grid imports without reflow. Grids outside 4–6 are clamped and the summary says so.
+- Version bumped to **0.4.0** (versionCode 4). 81 JVM unit tests pass (12 new import/folder tests). Importing Gobo's real backup, the folder tile, the folder sheet, the file picker, and the summary dialog still need a phone test on the S25 Ultra.
 
 ## Changes in v0.3.0
 - **Swipe up on the home screen opens the app drawer.** A mostly vertical upward drag on the page body (not on a widget that handles its own scrolling) opens the drawer. Horizontal drags still switch pages.
@@ -49,7 +62,7 @@ Built for Gobo's Samsung Galaxy S25 Ultra (arm64, Android 17 / API 37). It shoul
 
 ## What works
 
-All features below are implemented in code and the non-UI logic is covered by 69 JVM unit tests. Device behaviour is unverified on a phone (see [Tested and not tested](#tested-and-not-tested)).
+All features below are implemented in code and the non-UI logic is covered by 81 JVM unit tests. Device behaviour is unverified on a phone (see [Tested and not tested](#tested-and-not-tested)).
 
 ### 1. Home pages
 - Multiple home pages with dot indicators at the bottom.
@@ -57,7 +70,8 @@ All features below are implemented in code and the non-UI logic is covered by 69
 - **Long-press an empty part of the home screen > Add empty page.** The new page is completely empty, the pager switches to it, and it stays empty across restarts. Nothing adds icons or widgets to it automatically.
 - Long-press an item to select it: drag to move, drag the corner handle to resize a widget, use **Move to page** for apps, **Customize** for widgets that offer settings, **Remove** to delete, and **Done** to leave edit mode.
 - Long-press empty home > **Remove this page** (with confirmation when it has items) or **Wallpaper & style**. The last remaining page cannot be removed; removing a page releases its widget ids.
-- Page grid supports 4×4, 4×5, 5×5, 5×6 and 6×6. When you shrink the grid, items are packed in reading order; anything that does not fit is moved to new pages appended at the end, so nothing is deleted. Existing empty pages stay empty.
+- Page grid supports 4×4, 4×5, 4×6, 5×5, 5×6 and 6×6. When you shrink the grid, items are packed in reading order; anything that does not fit is moved to new pages appended at the end, so nothing is deleted. Existing empty pages stay empty.
+- **Folders** (v0.4.0, created by Lawnchair import): a 1×1 tile with up to four mini icons and a label. Tap to open a sheet with every app in the folder; apps that are no longer installed are shown as "Not installed". Long-press to drag, move to another page, or remove. There is no manual "new folder" button yet, and you cannot drag an app into or out of a folder on the phone.
 - Grid rules are strict: no two items or widgets may overlap, and nothing may leave the grid. Rejected drops snap back to the saved position.
 
 ### 2. Bottom dock and DuckDuckGo search bar
@@ -120,7 +134,8 @@ All features below are implemented in code and the non-UI logic is covered by 69
 - **Still needs a real phone test:** overlay window size/insets and swipe sync, whether the provider accepts the launcher binding, the AIDL Bridge binder round trip, Discover Relay through Shizuku on the S25 Ultra, card taps opening links on Android 17, and closing with Back/Home. None of this can be verified without a device.
 
 ### 7. Settings and look
-- **Home screen:** grid size, icon size (40–64 dp choices; stored limits 36–72 dp), show dock, show search bar, show page indicator.
+- **Home screen:** grid size (4×4, 4×5, 4×6, 5×5, 5×6, 6×6), icon size (40–64 dp choices; stored limits 36–72 dp), show dock, show search bar, show page indicator.
+- **Backup and import:** **Import Lawnchair home screen** opens the file picker (any file type, so `.lawnchairbackup` and `.zip` both work). See [Changes in v0.4.0](#changes-in-v040).
 - **App drawer:** Manage categories (automatic + manual; reorder, rename, pick apps, delete manual, create new), Hide apps.
 - **Icons:** Icon pack with system/pack choice and IPS guidance.
 - **News feed:** Show feed page toggle; Feed provider picker (None, Google app, Lawnfeed 4, AIDL Bridge, Discover Relay, runtime bridges); Use web page fallback toggle (off by default); a "Feed not connecting?" help row that explains the Google app 17.82+ refusal and links to Discover Relay (needs Shizuku).
@@ -130,8 +145,8 @@ All features below are implemented in code and the non-UI logic is covered by 69
 
 ## What does not work (known limits)
 
-- **No on-device testing yet.** The APK builds and JVM tests pass, but no emulator or phone was available here. UI flows are unverified on hardware. v0.3.0 fixes the swipe-up/swipe-down gestures and Discover swipe behaviour from Gobo's first phone report, but those fixes are also not yet verified on a phone.
-- **No Lawnchair home screen import.** Lawnchair can export a `.lawnchairbackup` zip (layout database `launcher.db`, protobuf `info.pb`, preferences XML/DataStore, screenshot and wallpaper). OpenHome does not read it yet. An import would need to: unzip the archive and read `info.pb` for the grid; open `launcher.db` and read the Launcher3 `Favorites` table (itemType, container, screen, cellX/cellY, spanX/spanY, title, intent/component, icon, appWidgetProvider); map app shortcuts by component key into OpenHome pages; restore widgets by allocating new `AppWidgetHost` ids and re-binding each widget provider through Android (widget ids cannot be copied); skip or report shortcuts and widgets that no longer exist; and map Lawnchair preferences such as grid size, dock and hidden apps where OpenHome has an equivalent. That is a separate feature and is not in v0.3.0.
+- **No on-device testing yet.** The APK builds and JVM tests pass, but no emulator or phone was available here. UI flows are unverified on hardware. v0.3.0 fixes the swipe-up/swipe-down gestures and Discover swipe behaviour from Gobo's first phone report, and v0.4.0 adds Lawnchair import and folders; none of it is verified on a phone yet.
+- **Lawnchair import limits (v0.4.0).** Widgets are skipped, never cloned, because Android widget ids cannot be transferred; the summary lists each skipped widget so you can add it again. Pinned deep shortcuts (launcher3 item type 6, for example an Activity Launcher shortcut) are placed as the app itself if its package/activity is installed, otherwise listed as not found; the pinned deep target itself is not recreated. Folder contents stored in Lawnchair's separate `preferences` database (`Folders`/`FolderItems` tables) are not read; only folder children in `launcher.db` `favorites` are used. Icon overrides, custom wallpapers, the Lawnchair screenshot, feed provider choice, icon shape, icon size, At a Glance/smartspace and gestures are not imported. Folders cannot be created or edited on the phone yet, and apps cannot be dragged into a folder. The file picker opens Android's document picker with any file type; a file that is not a Lawnchair backup is rejected with a plain message and no change to your layout.
 - **Google Discover needs a working provider.** On stock phones with Google app 17.82 or later, the Google app usually refuses connections from ordinary launchers, so selecting **Google app**, **Lawnfeed 4** or **AIDL Bridge** may time out or fail. Use **Discover Relay** with Shizuku (not bundled) or turn on the optional WebView fallback. Other runtime-found bridges are untrusted by default; pick only bridges you trust, because they receive window attachment and scroll calls.
 - **Discover overlay behaviour belongs to the provider.** OpenHome does not draw Discover cards or intercept card taps; card links depend on the provider launching them and on `BIND_ALLOW_ACTIVITY_STARTS` on Android 14+. Android 17 QPR2 may add further restrictions for patched/third-party providers. None of the Discover paths has been run on a phone here.
 - **Provider picker has no live status in Settings.** Connection errors and Retry appear on the feed page and in the setup card, not next to each provider row.
@@ -150,13 +165,14 @@ All features below are implemented in code and the non-UI logic is covered by 69
 
 Checks actually run in this workspace:
 
-- `./gradlew testDebugUnitTest`: **69 tests, 0 failures, 0 errors**. Test classes cover search URLs, category classification, drawer tabs/filtering, grid placement/reflow, widget sizing, the dock picker, icon-pack XML parsing, repository persistence/operations, and the feed logic: page mode resolution (setup/connecting/Discover/error/WebView fallback), provider picker ordering/dedupe, AIDL overlay data URI and bind flags, and feed provider/fallback settings persistence.
-- `./gradlew assembleDebug`: **BUILD SUCCESSFUL**, APK at `app/build/outputs/apk/debug/app-debug.apk` (6,748,046 bytes, SHA-256 `300431314dca11f85fc709e65eec41abc980c3b3f00792b86fe2c97009235979`).
-- `aapt2 dump badging`: package `org.gobovr.openhome`, versionCode `3`, versionName `0.3.0`, minSdk 26, targetSdk 37, label `OpenHome`, launchable activity `org.gobovr.openhome.MainActivity`, only the `INTERNET` permission plus AndroidX's internal receiver permission. The manifest also declares package-visibility queries for overlay providers and the named feed provider packages.
+- `./gradlew testDebugUnitTest`: **81 tests, 0 failures, 0 errors**. Test classes cover search URLs, category classification, drawer tabs/filtering, grid placement/reflow, widget sizing, the dock picker, icon-pack XML parsing, repository persistence/operations, the feed logic (page mode resolution, provider picker ordering/dedupe, AIDL overlay data URI and bind flags, feed settings persistence), and v0.4.0 Lawnchair import: zip validation and plain errors for bad files, subfolder entries, preference parsing from XML and protobuf (grid, page order, hidden apps, icon pack, feed provider), anonymized backup fixture, page/folder/dock/widget planning, package fallback when an activity was renamed, hidden-app profile suffix stripping, grid clamping, atomic repository import with JSON round trip, and folder persistence.
+- `./gradlew assembleDebug`: **BUILD SUCCESSFUL**, APK at `app/build/outputs/apk/debug/app-debug.apk` (6,798,001 bytes, SHA-256 `41d8ef04f3bcae289228008a7abf3aebd12d56d29051e5d5d8882da2ec632607`).
+- `aapt2 dump badging`: package `org.gobovr.openhome`, versionCode `4`, versionName `0.4.0`, minSdk 26, targetSdk 37, label `OpenHome`, launchable activity `org.gobovr.openhome.MainActivity`, only the `INTERNET` permission plus AndroidX's internal receiver permission. The manifest also declares package-visibility queries for overlay providers and the named feed provider packages.
+- The import code was tested against a small anonymized zip fixture built from Gobo's backup structure (`app/src/test/resources/lawnchair-sample-backup.zip`): 2 pages, a folder, two widget entries, dock apps, hidden app and prefs. Gobo's real backup stays outside the repo as local test data only; the Android SQLite reader and the phone's installed-app/widget lookups need a device to run.
 - `apksigner verify`: verifies with APK Signature Scheme v2 using the standard Android Debug certificate.
 - `compileDebugAidl` generated the four AIDL interfaces (`amirz.aidlbridge.IBridge`, `IBridgeCallback`, `com.google.android.libraries.launcherclient.ILauncherOverlay`, `ILauncherOverlayCallback`) and the app compiled against them.
 
-Not tested here: launching on a device or emulator, touch gestures (swipe-up to open the drawer, swipe-down to close the drawer, drag/resize/long-press and the Discover swipe), **Google Discover with any provider** (Google app, Lawnfeed 4, AIDL Bridge, Discover Relay, runtime bridges), the AIDL Bridge binder round trip, Discover Relay through Shizuku, overlay window sizing/insets/z-order, provider scroll callbacks and open/close animation sync, card taps opening links on Android 17 with `BIND_ALLOW_ACTIVITY_STARTS`, widget binding and live widget updates, WebView rendering of Google News, real icon packs, default-home role flow, keyboard/IME insets, accessibility, rotation, multi-window, Samsung One UI specific behaviour, and battery/performance. These need a real-device pass on Gobo's Galaxy S25 Ultra (Android 17, arm64, Shizuku installed).
+Not tested here: launching on a device or emulator, importing Gobo's real backup through the system file picker, the folder tile and folder sheet, the import summary dialog and error dialog, touch gestures (swipe-up to open the drawer, swipe-down to close the drawer, drag/resize/long-press and the Discover swipe), **Google Discover with any provider** (Google app, Lawnfeed 4, AIDL Bridge, Discover Relay, runtime bridges), the AIDL Bridge binder round trip, Discover Relay through Shizuku, overlay window sizing/insets/z-order, provider scroll callbacks and open/close animation sync, card taps opening links on Android 17 with `BIND_ALLOW_ACTIVITY_STARTS`, widget binding and live widget updates, WebView rendering of Google News, real icon packs, default-home role flow, keyboard/IME insets, accessibility, rotation, multi-window, Samsung One UI specific behaviour, and battery/performance. These need a real-device pass on Gobo's Galaxy S25 Ultra (Android 17, arm64, Shizuku installed).
 
 ## Build from source
 
@@ -171,7 +187,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 `local.properties` is intentionally not committed. The build is:
 
-- Kotlin, `minSdk = 26`, `compileSdk = 37`, `targetSdk = 37`, version `0.1.0`.
+- Kotlin, `minSdk = 26`, `compileSdk = 37`, `targetSdk = 37`, version `0.4.0`.
 - Dependencies: AndroidX Core KTX 1.17.0, AppCompat 1.7.1, Material 1.13.0, Activity 1.11.0, RecyclerView 1.4.0, ViewPager2 1.1.0. JVM tests: JUnit 4.13.2 and `org.json` (test only).
 - No compiler plugins, no annotation processors, no coroutines/lifecycle/preference libraries, no analytics or ad libraries. State is persisted as hand-written JSON via `org.json`.
 
@@ -215,11 +231,14 @@ app/src/main/java/org/gobovr/openhome/
                             discovery), FeedUi (mode/state resolution), DiscoverOverlayClient (binds the
                             provider, AIDL Bridge handshake, window attach, scroll/close calls)
   icons/                    IconPackParser (XML), IconPackManager (discovery/loading), ThemedIconDrawable
+  imports/                  LawnchairArchive (zip read and validation), LawnchairPrefsParser and ProtoPrefs
+                            (XML/info.pb/preferences_pb), LawnchairDb (Android SQLite favorites, installed
+                            apps/widgets, icon pack check), LawnchairPlanner (pure import plan)
   ui/                       HomePageView (grid, drag, resize, gestures), HomePagerAdapter, FeedPageView
                             (Discover host, setup/error cards, optional WebView fallback), ShortcutView,
-                            Dialogs, Ui helpers
+                            FolderView, Dialogs, Ui helpers
 app/src/main/aidl/...       IBridge, IBridgeCallback, ILauncherOverlay, ILauncherOverlayCallback
-app/src/test/java/...       69 JVM unit tests
+app/src/test/java/...       81 JVM unit tests (plus anonymized Lawnchair fixture in resources)
 licenses/Apache-2.0.txt     Apache-2.0 text for third-party notices
 THIRD_PARTY_NOTICES.md      Lawnchair, Discover Relay, AIDL Bridge and Lawnfeed attribution
 ```

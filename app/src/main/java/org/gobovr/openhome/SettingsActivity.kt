@@ -2,6 +2,7 @@ package org.gobovr.openhome
 
 import android.app.role.RoleManager
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -20,7 +21,14 @@ import org.gobovr.openhome.data.ThemeMode
 import org.gobovr.openhome.feed.DiscoverProtocol
 import org.gobovr.openhome.feed.FeedProviders
 import org.gobovr.openhome.icons.IconPackManager
+import org.gobovr.openhome.imports.LawnchairArchive
+import org.gobovr.openhome.imports.LawnchairDb
+import org.gobovr.openhome.imports.LawnchairImportException
+import org.gobovr.openhome.imports.LawnchairImportPlan
+import org.gobovr.openhome.imports.LawnchairPlanner
+import org.gobovr.openhome.imports.LawnchairPrefsParser
 import org.gobovr.openhome.ui.Ui
+import java.io.File
 
 /** Basic launcher settings: grid, icon size, dock/search/page dots, feed, theme, hidden, categories, icon pack. */
 class SettingsActivity : BaseActivity() {
@@ -28,6 +36,11 @@ class SettingsActivity : BaseActivity() {
     private lateinit var toolbar: MaterialToolbar
     private lateinit var scroll: ScrollView
     private lateinit var content: LinearLayout
+    private var importRunning = false
+
+    private val lawnchairImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) startLawnchairImport(uri)
+    }
 
     private val defaultHomeLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (isDefaultHome()) {
@@ -127,6 +140,19 @@ class SettingsActivity : BaseActivity() {
         }
         content.addView(valueRow("Theme", themeSummary) { showThemeDialog(s.theme) })
 
+        content.addView(Ui.sectionHeader(this, "Backup and import"))
+        content.addView(valueRow(
+            title = "Import Lawnchair home screen",
+            summary = "Pick a Lawnchair backup (.lawnchairbackup or .zip). The file is checked first; your current home screen stays if the file is bad.",
+        ) {
+            if (importRunning) {
+                Toast.makeText(this, "An import is already running", Toast.LENGTH_SHORT).show()
+            } else {
+                // Any file type, because phones often do not know .lawnchairbackup and .zip names.
+                lawnchairImportLauncher.launch(arrayOf("*/*"))
+            }
+        })
+
         content.addView(Ui.sectionHeader(this, "Home app"))
         content.addView(toggleRow(
             "Ask to set as default home",
@@ -148,6 +174,146 @@ class SettingsActivity : BaseActivity() {
         val spacer = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, Ui.dp(this@SettingsActivity, 20)) }
         content.addView(spacer)
     }
+
+    // ---------------------------------------------------------------- Lawnchair import
+
+    private fun startLawnchairImport(uri: Uri) {
+        if (importRunning) return
+        importRunning = true
+        Toast.makeText(this, "Checking the Lawnchair backup…", Toast.LENGTH_SHORT).show()
+        val appContext = applicationContext
+        val existingHidden = repo.state.settings.hiddenApps
+        Thread {
+            val result = runCatching { buildLawnchairPlan(appContext, uri, existingHidden) }
+            runOnUiThread {
+                importRunning = false
+                result.fold(
+                    onSuccess = { plan -> applyLawnchairPlan(plan) },
+                    onFailure = { error ->
+                        val message = when (error) {
+                            is LawnchairImportException -> error.message ?: "Could not read this backup."
+                            else -> "Could not read this backup: ${error.message ?: "unknown error"}"
+                        }
+                        MaterialAlertDialogBuilder(this)
+                            .setTitle("Import failed")
+                            .setMessage("$message\n\nYour current home screen was not changed.")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    },
+                )
+            }
+        }.start()
+    }
+
+    /** Runs off the main thread. Reads and checks the whole backup before anything changes. */
+    private fun buildLawnchairPlan(
+        context: android.content.Context,
+        uri: Uri,
+        existingHidden: Set<String>,
+    ): LawnchairImportPlan {
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw LawnchairImportException("Could not open the file from storage.")
+        val archive = input.use { LawnchairArchive.read(it) }
+        val backup = LawnchairPrefsParser.parse(archive)
+        val dbFile = File(context.cacheDir, "lawnchair-import-${System.nanoTime()}.db")
+        try {
+            dbFile.outputStream().use { it.write(archive.launcherDb) }
+            val favorites = LawnchairDb.read(dbFile)
+            val installed = LawnchairDb.installedLauncherApps(context)
+            val widgetLabels = LawnchairDb.installedWidgetLabels(context)
+            val packStatus = backup.iconPackPackage?.let { LawnchairDb.iconPackStatus(context, it) }
+            return LawnchairPlanner.plan(
+                backup = backup,
+                favorites = favorites,
+                installed = installed,
+                widgetLabels = widgetLabels,
+                iconPackAvailable = packStatus?.first == true,
+                iconPackLabel = packStatus?.second,
+                currentHidden = existingHidden,
+            )
+        } finally {
+            dbFile.delete()
+        }
+    }
+
+    private fun applyLawnchairPlan(plan: LawnchairImportPlan) {
+        val applied = repo.importLayout(
+            pages = plan.pages,
+            dock = plan.dock,
+            gridColumns = plan.gridColumns,
+            gridRows = plan.gridRows,
+            iconPackPackage = plan.iconPackPackage,
+            applyIconPack = plan.iconPackPackage != null,
+            hiddenApps = plan.hiddenApps,
+        )
+        if (!applied) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Import failed")
+                .setMessage("The backup layout could not be applied. Your current home screen was not changed.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        refreshSettings()
+        showLawnchairSummary(plan)
+    }
+
+    private fun showLawnchairSummary(plan: LawnchairImportPlan) {
+        val text = buildString {
+            append("Imported from Lawnchair.\n\n")
+            append(plural(plan.appsPlaced, "app", "apps") + " placed on " + plural(plan.pages.size, "page", "pages"))
+            if (plan.folders.isNotEmpty()) {
+                append(", " + plural(plan.folders.size, "folder", "folders") + " (")
+                append(plan.folders.joinToString(", ") { "${it.label}: ${it.appKeys.size} apps" })
+                append(")")
+            }
+            append(".\n")
+            append("Dock: " + plural(plan.dock.size, "app", "apps") + ".")
+
+            val emptyPages = plan.pages.withIndex().filter { it.value.items.isEmpty() }.map { it.index + 1 }
+            if (emptyPages.isNotEmpty()) {
+                append("\nEmpty page" + (if (emptyPages.size == 1) " " else "s ") + emptyPages.joinToString(", ") +
+                    " (their items were widgets that were skipped).")
+            }
+
+            if (plan.widgetsSkipped.isNotEmpty()) {
+                append("\n\nWidgets skipped (" + plan.widgetsSkipped.size + "). Android widget ids cannot be copied. ")
+                append("Add them again: long-press an empty part of the home screen > Add widget.\n")
+                for (widget in plan.widgetsSkipped) {
+                    append("• ${widget.label} — ${widget.spanX} × ${widget.spanY}")
+                    if (widget.page > 0) append(", page ${widget.page}, row ${widget.cellY + 1}, column ${widget.cellX + 1}")
+                    if (!widget.installed) append(" (widget provider not installed)")
+                    append("\n")
+                }
+            }
+
+            if (plan.notFound.isNotEmpty()) {
+                append("\nItems not found on this phone (" + plan.notFound.size + "):\n")
+                for (item in plan.notFound) {
+                    append("• ${item.label}")
+                    if (!item.detail.isNullOrBlank()) append(" — ${item.detail}")
+                    append("\n")
+                }
+            }
+
+            if (plan.settingsApplied.isNotEmpty()) {
+                append("\nSettings applied:\n")
+                for (line in plan.settingsApplied) append("• $line\n")
+            }
+            if (plan.settingsSkipped.isNotEmpty()) {
+                append("\nSettings skipped:\n")
+                for (line in plan.settingsSkipped) append("• $line\n")
+            }
+        }.trim()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Import complete")
+            .setMessage(text)
+            .setPositiveButton("Done", null)
+            .show()
+    }
+
+    private fun plural(count: Int, one: String, many: String): String =
+        "$count ${if (count == 1) one else many}"
 
     private fun valueRow(title: String, summary: String, onClick: () -> Unit): View = Ui.row(this, title, summary, onClick).root
 

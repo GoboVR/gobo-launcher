@@ -360,7 +360,7 @@ class HomePageView @JvmOverloads constructor(
                     }
                 } else if (!longPressFired && !movedBeyondSlop) {
                     val item = downItemId?.let { id -> items.firstOrNull { it.id == id } }
-                    if (item != null && item.type == ItemType.APP) {
+                    if (item != null && (item.type == ItemType.APP || item.type == ItemType.FOLDER)) {
                         listener?.onItemClick(item)
                     }
                 } else if (!longPressFired && isSwipeUp(event)) {

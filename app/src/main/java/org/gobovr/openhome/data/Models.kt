@@ -4,12 +4,12 @@ import org.gobovr.openhome.core.AutoCategory
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-enum class ItemType { APP, WIDGET }
+enum class ItemType { APP, WIDGET, FOLDER }
 
 /** Number of app shortcuts in the dock. The drawer button is pinned and does not count. */
 const val DOCK_CAPACITY = 4
 
-val GRID_CHOICES: List<Pair<Int, Int>> = listOf(4 to 4, 4 to 5, 5 to 5, 5 to 6, 6 to 6)
+val GRID_CHOICES: List<Pair<Int, Int>> = listOf(4 to 4, 4 to 5, 4 to 6, 5 to 5, 5 to 6, 6 to 6)
 val ICON_SIZE_CHOICES_DP: List<Int> = listOf(40, 44, 48, 52, 56, 60, 64)
 
 const val MIN_GRID_COLUMNS = 4
@@ -52,8 +52,11 @@ data class HomeItem(
     val componentKey: String? = null,
     val label: String? = null,
     val appWidgetId: Int? = null,
+    /** Component keys of the apps inside a folder. Empty for apps and widgets. */
+    val folderApps: List<String> = emptyList(),
 ) {
     val isWidget: Boolean get() = type == ItemType.WIDGET
+    val isFolder: Boolean get() = type == ItemType.FOLDER
 }
 
 data class HomePage(

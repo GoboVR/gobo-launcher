@@ -57,6 +57,7 @@ import org.gobovr.openhome.feed.DiscoverProtocol
 import org.gobovr.openhome.feed.FeedProviders
 import org.gobovr.openhome.feed.FeedViewState
 import org.gobovr.openhome.feed.buildFeedViewState
+import org.gobovr.openhome.ui.FolderView
 import org.gobovr.openhome.ui.HomePageView
 import org.gobovr.openhome.ui.HomePagerAdapter
 import org.gobovr.openhome.ui.ShortcutView
@@ -835,6 +836,18 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
                 )
             }
         }
+        if (item.isFolder) {
+            val folderApps = item.folderApps.mapNotNull { appsByKey[it] }
+            return FolderView(this).apply {
+                bind(
+                    apps = folderApps,
+                    label = item.label ?: "Folder",
+                    iconSizePx = Ui.dp(this@MainActivity, repo.state.settings.iconSizeDp),
+                    labelColor = ContextCompat.getColor(this@MainActivity, R.color.homeLabel),
+                    shadow = true,
+                )
+            }
+        }
         return getOrCreateWidgetView(item) ?: TextView(this).apply {
             text = "Widget not available"
             gravity = Gravity.CENTER
@@ -847,11 +860,75 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
     // ---------------------------------------------------------------- HomePageView listener
 
     override fun onItemClick(item: HomeItem) {
+        if (item.isFolder) {
+            showFolder(item)
+            return
+        }
         val key = item.componentKey ?: return
         if (!AppLauncher.launch(this, key)) {
             val label = appsByKey[key]?.label ?: item.label ?: "This app"
             Toast.makeText(this, "$label is not installed", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** Opens the folder contents in a sheet. Missing apps stay listed but do nothing on tap. */
+    private fun showFolder(item: HomeItem) {
+        val sheet = BottomSheetDialog(this)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@MainActivity, 20), Ui.dp(this@MainActivity, 8), Ui.dp(this@MainActivity, 20), Ui.dp(this@MainActivity, 24))
+        }
+        container.addView(TextView(this).apply {
+            text = item.label ?: "Folder"
+            textSize = 20f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Ui.colorOnSurface(this@MainActivity))
+            setPadding(Ui.dp(this@MainActivity, 4), Ui.dp(this@MainActivity, 8), 0, Ui.dp(this@MainActivity, 12))
+        })
+        if (item.folderApps.isEmpty()) {
+            container.addView(TextView(this).apply {
+                text = "This folder is empty"
+                textSize = 15f
+                setTextColor(Ui.colorOnSurfaceVariant(this@MainActivity))
+                setPadding(Ui.dp(this@MainActivity, 4), 0, 0, Ui.dp(this@MainActivity, 8))
+            })
+        } else {
+            val grid = android.widget.GridLayout(this).apply { columnCount = 4 }
+            val cellWidth = ((resources.displayMetrics.widthPixels - Ui.dp(this@MainActivity, 56)) / 4).coerceAtLeast(Ui.dp(this@MainActivity, 64))
+            for (key in item.folderApps) {
+                val app = appsByKey[key]
+                val cell = ShortcutView(this).apply {
+                    bind(
+                        icon = app?.icon,
+                        label = app?.label ?: "Not installed",
+                        iconSizePx = Ui.dp(this@MainActivity, 44),
+                        labelColor = if (app != null) Ui.colorOnSurface(this@MainActivity) else Ui.colorOnSurfaceVariant(this@MainActivity),
+                        shadow = false,
+                    )
+                    isClickable = true
+                    background = Ui.rippleDrawable(this@MainActivity, android.R.attr.selectableItemBackgroundBorderless)
+                    contentDescription = app?.label ?: "Not installed"
+                    setOnClickListener {
+                        if (app == null) {
+                            Toast.makeText(this@MainActivity, "This app is not installed", Toast.LENGTH_SHORT).show()
+                        } else {
+                            if (!AppLauncher.launch(this@MainActivity, key)) {
+                                Toast.makeText(this@MainActivity, "${app.label} is not installed", Toast.LENGTH_SHORT).show()
+                            }
+                            sheet.dismiss()
+                        }
+                    }
+                }
+                val params = android.widget.GridLayout.LayoutParams().apply {
+                    width = cellWidth
+                    height = LinearLayout.LayoutParams.WRAP_CONTENT
+                }
+                grid.addView(cell, params)
+            }
+            container.addView(grid)
+        }
+        sheet.setContentView(container)
+        sheet.show()
     }
 
     override fun onItemLongPress(item: HomeItem) {
@@ -895,7 +972,11 @@ class MainActivity : BaseActivity(), HomePageView.Listener, HomePagerAdapter.Cal
     }
 
     private fun showEditToolbar(item: HomeItem) {
-        val label = item.label ?: item.componentKey?.let { appsByKey[it]?.label } ?: if (item.isWidget) "Widget" else "App"
+        val label = item.label ?: item.componentKey?.let { appsByKey[it]?.label } ?: when {
+            item.isWidget -> "Widget"
+            item.isFolder -> "Folder"
+            else -> "App"
+        }
         editTitle.text = label
         val info = item.appWidgetId?.let { id -> runCatching { appWidgetManager.getAppWidgetInfo(id) }.getOrNull() }
         editCustomizeButton.visibility = if (item.isWidget && info?.configure != null) View.VISIBLE else View.GONE

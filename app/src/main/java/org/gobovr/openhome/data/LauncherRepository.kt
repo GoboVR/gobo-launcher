@@ -83,11 +83,20 @@ class LauncherRepository(
         var idsChanged = false
         pages = pages.map { page ->
             val items = page.items.map { item ->
-                if (seenIds.add(item.id)) {
-                    item
+                val clean = if (item.isFolder) {
+                    item.copy(
+                        componentKey = null,
+                        appWidgetId = null,
+                        folderApps = item.folderApps.filter { it.isNotBlank() }.distinct(),
+                    )
+                } else {
+                    item.copy(folderApps = emptyList())
+                }
+                if (seenIds.add(clean.id)) {
+                    clean
                 } else {
                     idsChanged = true
-                    item.copy(id = "item-" + idGenerator())
+                    clean.copy(id = "item-" + idGenerator())
                 }
             }
             HomePage(items)
@@ -280,6 +289,43 @@ class LauncherRepository(
             newPages[targetPageIndex] = HomePage(newPages[targetPageIndex].items + moved)
             s.copy(pages = newPages)
         }
+        return true
+    }
+
+    // ---------------------------------------------------------------- import
+
+    /**
+     * Applies an imported layout in one step. The home pages, dock, grid and optional icon pack
+     * are replaced together; hidden apps are merged with the ones already hidden. Callers must
+     * validate the import plan first, because this method does not roll back on bad input.
+     */
+    fun importLayout(
+        pages: List<HomePage>,
+        dock: List<String>,
+        gridColumns: Int,
+        gridRows: Int,
+        iconPackPackage: String?,
+        applyIconPack: Boolean,
+        hiddenApps: Set<String>,
+    ): Boolean {
+        if (pages.isEmpty()) return false
+        if (gridColumns !in MIN_GRID_COLUMNS..MAX_GRID_COLUMNS) return false
+        if (gridRows !in MIN_GRID_ROWS..MAX_GRID_ROWS) return false
+        currentPage = 0
+        update { s ->
+            s.copy(
+                settings = s.settings.copy(
+                    gridColumns = gridColumns,
+                    gridRows = gridRows,
+                    iconPackPackage = if (applyIconPack) iconPackPackage else s.settings.iconPackPackage,
+                    hiddenApps = s.settings.hiddenApps + hiddenApps,
+                ),
+                pages = pages,
+                dock = dock.distinct().take(DOCK_CAPACITY),
+                dockSeeded = true,
+            )
+        }
+        currentPage = 0
         return true
     }
 

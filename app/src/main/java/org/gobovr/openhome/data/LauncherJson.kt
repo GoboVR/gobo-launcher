@@ -49,6 +49,7 @@ object LauncherJson {
                     put("componentKey", item.componentKey ?: JSONObject.NULL)
                     put("label", item.label ?: JSONObject.NULL)
                     put("appWidgetId", item.appWidgetId ?: JSONObject.NULL)
+                    put("folderApps", JSONArray(item.folderApps))
                 })
             }
             pagesJson.put(JSONObject().put("items", itemsJson))
@@ -183,6 +184,7 @@ object LauncherJson {
                 } else {
                     null
                 }
+                val folderApps = stringList(itemJson.optJSONArray("folderApps"))
                 items += HomeItem(
                     id = id,
                     type = type,
@@ -193,6 +195,7 @@ object LauncherJson {
                     componentKey = componentKey,
                     label = label,
                     appWidgetId = widgetId,
+                    folderApps = folderApps,
                 )
             }
             pages += HomePage(items)
